@@ -50,6 +50,23 @@ const clip = (s, max) => {
   return t ? t.slice(0, max) : null;
 };
 
+// fetchDoc puts a 200-char head of a non-2xx upstream body into err.message, and
+// response gaps are client-visible, so only the failure class (err.code) is named.
+const NCAP_FAILURE = {
+  timeout: 'NHTSA did not answer in time',
+  rate_limited: 'NHTSA is rate limiting',
+  not_found: 'NHTSA has no NCAP rating for this model',
+  upstream_error: 'NHTSA returned an error',
+  fetch_failure: 'NHTSA could not be reached',
+  dns_failure: 'NHTSA host could not be resolved',
+  blocked_target: 'the NCAP host was blocked by the network guard',
+  invalid_input: 'the NCAP request was rejected',
+};
+const ncapGap = (err) => {
+  const reason = Object.hasOwn(NCAP_FAILURE, err?.code) ? NCAP_FAILURE[err.code] : 'the upstream request failed';
+  return `NHTSA NCAP ratings unavailable: ${reason}`;
+};
+
 // NCAP only answers for a single body style; a multi-variant model list is reported as a gap rather than guessed.
 async function safetyRatings(year, make, model) {
   const listUrl = `https://api.nhtsa.gov/SafetyRatings/modelyear/${year}/make/${encodeURIComponent(make)}/model/${encodeURIComponent(model)}`;
@@ -121,7 +138,7 @@ export const handler = async (input) => {
 
   const { ratings, note: ratingsNote } = await safetyRatings(year, make, model).catch((err) => ({
     ratings: null,
-    note: `NHTSA NCAP ratings unavailable: ${err.message}`,
+    note: ncapGap(err),
   }));
 
   const gaps = ['accident, ownership, service and title-brand history are CARFAX-proprietary; no free public source'];

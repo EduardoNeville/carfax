@@ -49,7 +49,7 @@ export const handler = async (input) => {
   try {
     json = JSON.parse(doc.text);
   } catch {
-    throw new ToolError('upstream_invalid', 'NHTSA complaints returned a non-JSON body');
+    throw new ToolError('upstream_error', 'NHTSA complaints returned a non-JSON body');
   }
   const rows = Array.isArray(json?.results) ? json.results : [];
 

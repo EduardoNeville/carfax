@@ -26,7 +26,7 @@ Table generated from `handler.mjs`:
 | `carfax--get_estimated_payment` | Get estimated payment | Get the estimated monthly payment for a vehicle listing including loan amount, down payment, interest rate, and term. |
 | `carfax--get_listing_detail` | Get listing detail | Retrieve full details for a specific vehicle listing by VIN. |
 | `carfax--get_listing_photos` | Get listing photos | Retrieve the photo gallery for a specific vehicle listing including image URLs in multiple sizes (large 640x480, medium 344x258, small 120x90). |
-| `carfax--get_vehicle_highlights` | Get vehicle highlights | Retrieve vehicle specification highlights and features including top options, other options, standardized atom options, and a comprehensive comma-s… |
+| `carfax--get_vehicle_highlights` | Get vehicle highlights | Retrieve vehicle specification highlights and features including top options, other options, standardized atom options, and a comprehensive comma-separated features string. |
 | `carfax--get_vehicle_history_summary` | Get vehicle history summary | Get a summary of the vehicle history including accidents, ownership, service records, and vehicle use. |
 | `carfax--get_vehicle_reviews` | Get vehicle reviews | Get consumer reviews for a specific vehicle make, model, and year. |
 | `carfax--search_cars_by_body_type` | Search cars by body type | Search for used cars filtered by body style. |
@@ -37,7 +37,7 @@ Table generated from `handler.mjs`:
 - `PORT` env (server defaults 8787; container sets 8080 explicitly); bind `0.0.0.0` via `HOST` (default `0.0.0.0`)
 - `GET /health` → `{"ok":true,"provider":"carfax","endpoints":11,"uptime_s":N}`
 - `GET /openapi.json` → OpenAPI 3.1.0: `/health`, `/openapi.json`, envelope `POST /v1/run`, one `POST /v1/run/<raw id>` per row, `components.schemas` per row
-- `POST /v1/run` `{"endpoint":"<raw repo id>","input":{…}}` → `{"ok":true,"endpoint","data"}` or `{"ok":false,"error":{"code","message"}}`; `POST /v1/run/<raw id>` takes the endpoint input as the whole body; status 400 `invalid_input`/`invalid_json`/`not_found` (handler), 404 `unknown_endpoint`, 413 `body_too_large` (64 KiB cap), 429 `rate_limited`, 502 `upstream_error`/`timeout`, 500 `internal`
+- `POST /v1/run` `{"endpoint":"<raw repo id>","input":{…}}` → `{"ok":true,"endpoint","data"}` or `{"ok":false,"error":{"code","message"}}`; `POST /v1/run/<raw id>` takes the endpoint input as the whole body; status 400 `invalid_input`/`invalid_json`/`not_found` (handler), 404 `unknown_endpoint` (unknown endpoint id) or `not_found` (unknown route), 405 `method_not_allowed`, 413 `body_too_large` (64 KiB cap), 429 `rate_limited`, 500 `internal`, 502 `upstream_error`/`timeout`; any other upstream failure is normalized to 502 `upstream_error`
 - handler timeout 20 s (gateway times out at 25 s); per-fetch timeout 12 s default, 20–25 s for large complaint/model payloads; response cap 2 MB default (4–8 MB for large payloads)
 - `get_vehicle_history_summary` caches each upstream URL for 6 hours (LRU cap 100 URLs, single-flight); other handlers make one fetch per call (history makes up to four: vPIC, recalls, complaints, NCAP), no retries inside handlers
 
