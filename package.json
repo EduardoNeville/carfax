@@ -6,7 +6,10 @@
   "description": "Free stand-in for the paid carfax API, served through Openoid.",
   "scripts": {
     "start": "node server.mjs",
-    "test": "node test/smoke.mjs"
+    "test": "node test/smoke.mjs",
+    "test:contract": "node test/contract.mjs",
+    "test:cache": "node test/cache.mjs",
+    "test:offline": "node test/contract.mjs && node test/cache.mjs"
   },
   "engines": {
     "node": ">=22.5"

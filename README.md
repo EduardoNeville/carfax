@@ -11,6 +11,8 @@ Node 22+, no dependencies, no install step.
 ```sh
 node server.mjs                 # listens on 0.0.0.0:8787 by default; HOST/PORT override
 node test/smoke.mjs             # live smoke test, prints "300 ok" (30–60 s)
+node test/contract.mjs          # offline HTTP contract test, prints "contract ok"
+node test/cache.mjs             # offline history cache test, prints "cache ok"
 ```
 
 `GET /health` → `{"ok":true,"provider":"carfax","endpoints":11,"uptime_s":12}`; `GET /openapi.json` is the OpenAPI 3.1 document; `POST /v1/run` takes `{endpoint, input}` and answers `{ok:true, endpoint, data}` or `{ok:false, error:{code, message}}`. `POST /v1/run/<endpoint>` takes the endpoint input as the whole body.
