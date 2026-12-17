@@ -46,7 +46,7 @@ async function modelsForMakeYear(make, year) {
   try {
     json = JSON.parse(doc.text);
   } catch {
-    throw new ToolError('upstream_invalid', 'NHTSA vPIC returned a non-JSON body');
+    throw new ToolError('upstream_error', 'NHTSA vPIC returned a non-JSON body');
   }
   const rows = Array.isArray(json.Results) ? json.Results : [];
   return {

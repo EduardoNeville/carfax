@@ -21,7 +21,7 @@ curl -s -X POST localhost:8787/v1/run -H 'content-type: application/json' \
 # {"ok":true,"endpoint":"carfax--~get_listing_detail","data":{"specs":{…},"dealer":null,"pricing":null,"gaps":[…]}}
 ```
 
-Errors are `{"ok":false,"error":{"code","message"}}`: `invalid_input` (400), `invalid_json` (400), `not_found` (400 from handlers), `unknown_endpoint` (404), `body_too_large` (413, 64 KiB cap), `rate_limited` (429), `upstream_error`/`timeout` (502), `internal` (500). Upstream bodies and stack traces are never forwarded.
+Errors are `{"ok":false,"error":{"code","message"}}`: `invalid_input` (400), `invalid_json` (400), `not_found` (400 from handlers, 404 for an unknown route), `unknown_endpoint` (404), `method_not_allowed` (405), `body_too_large` (413, 64 KiB cap), `rate_limited` (429), `upstream_error`/`timeout` (502), `internal` (500). Any other upstream failure is normalized to `upstream_error` (502). Upstream bodies and stack traces are never forwarded.
 
 The handler modules import `fetchDoc` and `ToolError` from the vendored `lib/tools.mjs`, so this repo runs standalone with no sibling checkout.
 

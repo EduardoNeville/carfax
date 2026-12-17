@@ -3,7 +3,10 @@ import { ToolError } from './lib/tools.mjs';
 import { PROVIDER, ENDPOINTS, HANDLERS } from './handler.mjs';
 
 const HOST = process.env.HOST || '0.0.0.0';
-const PORT = Number(process.env.PORT) || 8787;
+// PORT=0 asks the OS for an ephemeral port; only an unset/blank/invalid value falls back to 8787.
+const rawPort = process.env.PORT;
+const parsedPort = rawPort === undefined || rawPort.trim() === '' ? NaN : Number(rawPort);
+const PORT = Number.isInteger(parsedPort) && parsedPort >= 0 && parsedPort <= 65535 ? parsedPort : 8787;
 const BODY_LIMIT = 64 * 1024;
 const HANDLER_TIMEOUT_MS = 20_000;
 const STARTED_AT = Date.now();
@@ -52,15 +55,15 @@ function withTimeout(promise, endpointId) {
   return Promise.race([promise, timeout]).finally(() => clearTimeout(timer));
 }
 
-const STATUS_FOR = { invalid_input: 400, not_found: 400, rate_limited: 429, timeout: 502 };
+const STATUS_FOR = { invalid_input: 400, not_found: 400, rate_limited: 429, timeout: 502, upstream_error: 502 };
 
 // A ToolError's message can quote an upstream body (fetchDoc includes a 200-char
 // head on non-2xx). Only codes whose messages are authored here reach the client.
-function clientMessage(err) {
-  if (err.code === 'invalid_input') return err.message;
-  if (err.code === 'not_found') return /^upstream responded/.test(err.message) ? 'not found upstream' : err.message;
-  if (err.code === 'rate_limited') return 'the upstream source is rate limiting; retry shortly';
-  if (err.code === 'timeout') return `the upstream source did not answer within ${HANDLER_TIMEOUT_MS / 1000}s`;
+function clientMessage(code, err) {
+  if (code === 'invalid_input') return err.message;
+  if (code === 'not_found') return /^upstream responded/.test(err.message) ? 'not found upstream' : err.message;
+  if (code === 'rate_limited') return 'the upstream source is rate limiting; retry shortly';
+  if (code === 'timeout') return 'the upstream source did not answer in time';
   return 'the upstream source failed or returned no usable data';
 }
 
@@ -72,8 +75,11 @@ async function runHandler(endpointId, input) {
     return { status: 200, payload: { ok: true, endpoint: endpointId, data } };
   } catch (err) {
     if (err instanceof ToolError) {
-      const status = STATUS_FOR[err.code] ?? 502;
-      return { status, payload: errorBody(err.code, clientMessage(err)) };
+      // Undocumented codes (fetch_failure, dns_failure, blocked_target,
+      // upstream_forbidden, ...) collapse into upstream_error so the wire
+      // contract only exposes the codes documented in BRIEF/OpenAPI.
+      const code = Object.hasOwn(STATUS_FOR, err.code) ? err.code : 'upstream_error';
+      return { status: STATUS_FOR[code], payload: errorBody(code, clientMessage(code, err)) };
     }
     console.error(`[carfax] handler ${endpointId} threw ${err?.name ?? 'Error'}: ${err?.message ?? err}`);
     return { status: 500, payload: errorBody('internal', 'internal error') };
@@ -174,25 +180,28 @@ if (new Set(COMPONENT_NAMES.values()).size !== COMPONENT_NAMES.size) {
   throw new Error('endpoint ids collide after OpenAPI component-name sanitising');
 }
 
-const errorSchema = (code) => ({
-  description: code,
-  content: {
-    'application/json': {
-      schema: {
-        type: 'object',
-        required: ['ok', 'error'],
-        properties: {
-          ok: { type: 'boolean' },
-          error: {
-            type: 'object',
-            required: ['code', 'message'],
-            properties: { code: { type: 'string', enum: [code] }, message: { type: 'string' } },
+const errorSchema = (codes) => {
+  const list = Array.isArray(codes) ? codes : [codes];
+  return {
+    description: `Error envelope: ${list.join(', ')}`,
+    content: {
+      'application/json': {
+        schema: {
+          type: 'object',
+          required: ['ok', 'error'],
+          properties: {
+            ok: { type: 'boolean' },
+            error: {
+              type: 'object',
+              required: ['code', 'message'],
+              properties: { code: { type: 'string', enum: list }, message: { type: 'string' } },
+            },
           },
         },
       },
     },
-  },
-});
+  };
+};
 
 const successResponse = (endpointId) => ({
   description: 'Handler result',
@@ -236,11 +245,19 @@ function buildOpenapi() {
               },
             },
           },
+          405: errorSchema('method_not_allowed'),
         },
       },
     },
     '/openapi.json': {
-      get: { operationId: 'openapi', summary: 'This document', responses: { 200: { description: 'OpenAPI 3.1 document' } } },
+      get: {
+        operationId: 'openapi',
+        summary: 'This document',
+        responses: {
+          200: { description: 'OpenAPI 3.1 document' },
+          405: errorSchema('method_not_allowed'),
+        },
+      },
     },
     '/v1/run': {
       post: {
@@ -265,12 +282,13 @@ function buildOpenapi() {
         },
         responses: {
           200: { description: 'Handler result', content: { 'application/json': { schema: { type: 'object' } } } },
-          400: errorSchema('invalid_input'),
+          400: errorSchema(['invalid_input', 'invalid_json']),
           404: errorSchema('unknown_endpoint'),
+          405: errorSchema('method_not_allowed'),
           413: errorSchema('body_too_large'),
           429: errorSchema('rate_limited'),
           500: errorSchema('internal'),
-          502: errorSchema('upstream_error'),
+          502: errorSchema(['upstream_error', 'timeout']),
         },
       },
     },
@@ -289,12 +307,13 @@ function buildOpenapi() {
         },
         responses: {
           200: successResponse(row.id),
-          400: errorSchema('invalid_input'),
-          404: errorSchema('not_found'),
+          400: errorSchema(['invalid_input', 'invalid_json', 'not_found']),
+          404: errorSchema('unknown_endpoint'),
+          405: errorSchema('method_not_allowed'),
           413: errorSchema('body_too_large'),
           429: errorSchema('rate_limited'),
           500: errorSchema('internal'),
-          502: errorSchema('upstream_error'),
+          502: errorSchema(['upstream_error', 'timeout']),
         },
       },
     };
@@ -361,7 +380,9 @@ const server = http.createServer(async (req, res) => {
 });
 
 server.listen(PORT, HOST, () => {
-  console.error(`[carfax] listening on http://${HOST}:${PORT} (${ENDPOINTS.length} endpoints, provider=${PROVIDER.id})`);
+  const address = server.address();
+  const port = address && typeof address === 'object' ? address.port : PORT;
+  console.error(`[carfax] listening on http://${HOST}:${port} (${ENDPOINTS.length} endpoints, provider=${PROVIDER.id})`);
 });
 
 for (const signal of ['SIGINT', 'SIGTERM']) {
